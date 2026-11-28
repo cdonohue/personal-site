@@ -111,7 +111,9 @@ where the words changed. The code is in `src/themes/pixel-desk/flip/`.
 - The flaps take their colours from the palette, so the light switch recolours
   them. The letters are Ioskeley Mono (Medium, self-hosted under
   `public/fonts/` with its OFL license), because Tiny5 was hard going in
-  paragraphs. Reduced motion sets letters without turning them.
+  paragraphs. Flap size is `--flap-pitch` in `styles.css`, about 15px a
+  flap; the board fits as many whole columns as that allows. Reduced motion
+  sets letters without turning them.
 
 ## The workbench
 

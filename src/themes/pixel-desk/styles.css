@@ -421,6 +421,8 @@
   --flap-hot: #e2e2e2;
   --flap-font: "Ioskeley Mono", ui-monospace, monospace;
   --flap-weight: 500;
+  /* About how wide a flap is, gap included; the board fits whole columns. */
+  --flap-pitch: 15px;
   --flap-radius: 0;
   /* Capitals fill just over half the flap, as on a real board. */
   --flap-cap: 0.52;

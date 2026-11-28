@@ -36,10 +36,11 @@ const measure = (host: HTMLElement) => {
   const parent = host.parentElement!
   const style = getComputedStyle(parent)
   const width = parent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-  const cols = columnsFor(width)
+  const pitch = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--flap-pitch'))
+  const cols = columnsFor(width, pitch || 24)
   const gap = Math.max(2, Math.round(width / cols / 12))
   const cw = Math.floor((width - gap * (cols - 1)) / cols)
-  const ch = Math.round(cw * 1.4)
+  const ch = Math.round(cw * 1.5)
   return { cols, cw, ch, gap }
 }
 

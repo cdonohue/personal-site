@@ -130,6 +130,10 @@ export const layout = (blocks: Block[], cols: number, minRows = 0): Grid => {
   return rows.map((row) => pad(row, cols))
 }
 
-/** Columns for a board this many pixels wide: a cell near 24px, within bounds. */
-export const columnsFor = (width: number): number =>
-  Math.max(18, Math.min(46, Math.floor(width / 24)))
+/**
+ * Columns for a board this many pixels wide, at about `pitch` pixels a cell.
+ * Never fewer than 18, so a phone still fits a short word and a gap, and never
+ * more than 80, past which a line is too long to read.
+ */
+export const columnsFor = (width: number, pitch = 24): number =>
+  Math.max(18, Math.min(80, Math.floor(width / pitch)))
