@@ -6,13 +6,14 @@ import { layout, wrap, type Block, type Grid } from './layout.ts'
 const text = (grid: Grid) => grid.map((row) => row.map((c) => c.ch).join(''))
 
 test('normalize puts everything on the drum', () => {
-  assert.equal(normalize('I’m “K–12” café…'), 'I\'M "K-12" CAFE...')
+  assert.equal(normalize('I’m “K–12” café…'), 'I\'m "K-12" cafe...')
   for (const ch of normalize('Ünïcode ✓ emoji 🎉')) assert.ok(DRUM.includes(ch))
 })
 
 test('path runs up to the target and stops on it', () => {
   assert.deepEqual(path('A', 'D'), ['B', 'C', 'D'])
   assert.deepEqual(path('A', 'A'), [])
+  assert.deepEqual(path('Z', 'b'), ['a', 'b'])
   const long = path('Z', 'Y', 10)
   assert.equal(long.length, 10)
   assert.equal(long.at(-1), 'Y')
@@ -38,8 +39,8 @@ test('split rows hold both ends, and stack when they cannot', () => {
     right: [{ text: 'Engineer', tone: 'muted' }],
     space: 0,
   }
-  assert.deepEqual(text(layout([block], 16)), ['RAMP    ENGINEER'])
-  assert.deepEqual(text(layout([block], 10)), ['RAMP      ', 'ENGINEER  '])
+  assert.deepEqual(text(layout([block], 16)), ['Ramp    Engineer'])
+  assert.deepEqual(text(layout([block], 10)), ['Ramp      ', 'Engineer  '])
 })
 
 test('the same content lays out identically, so unchanged rows never turn', () => {

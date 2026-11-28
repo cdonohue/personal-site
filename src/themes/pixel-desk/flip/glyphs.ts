@@ -5,8 +5,12 @@
  * the way, which is most of what makes the board sound and look like one, so
  * the order here is part of the design rather than a lookup table. Blank comes
  * first because a cleared board rests there.
+ *
+ * Lower case follows upper, so a capital and its small letter are a lap apart
+ * and a change of case visibly runs, the same as any other change of letter.
  */
-export const DRUM = " ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:;!?'\"-+/&@#()%$*·↗" as const
+export const DRUM =
+  " ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.,:;!?'\"-+/&@#()%$*·↗" as const
 
 const INDEX = new Map<string, number>([...DRUM].map((ch, i) => [ch, i]))
 
@@ -24,7 +28,7 @@ const FOLD: Record<string, string> = {
 }
 
 /**
- * Text as a flap board would print it: upper case, accents dropped, curly
+ * Text as a flap board would print it: accents dropped, curly
  * punctuation straightened, anything still off the drum shown as blank.
  *
  * Returns a string whose every character is on the drum, so its length is the
@@ -32,7 +36,7 @@ const FOLD: Record<string, string> = {
  */
 export const normalize = (text: string): string => {
   let out = ''
-  for (const raw of text.normalize('NFD').replace(/\p{M}/gu, '').toUpperCase()) {
+  for (const raw of text.normalize('NFD').replace(/\p{M}/gu, '')) {
     const ch = FOLD[raw] ?? raw
     for (const c of ch) out += INDEX.has(c) ? c : ' '
   }
@@ -42,8 +46,8 @@ export const normalize = (text: string): string => {
 /**
  * The faces a flap shows travelling from `from` to `to`, ending on `to`.
  *
- * Empty when nothing changes. A full lap is 59 faces, which at a believable
- * speed would hold a cell up for three seconds, so a long trip is shortened to
+ * Empty when nothing changes. A full lap is 85 faces, which at a believable
+ * speed would hold a cell up for six seconds, so a long trip is shortened to
  * its last `limit` faces: the flap still visibly runs up to its letter, it just
  * starts most of the way round.
  */

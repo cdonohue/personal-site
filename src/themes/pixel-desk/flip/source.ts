@@ -41,8 +41,13 @@ const runsOf = (el: Element, root: Element, links: HTMLAnchorElement[]): Run[] =
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
     const parent = node.parentElement
     if (!parent || parent.closest('[data-board-skip]')) continue
-    const text = (node.textContent ?? '').replace(/[\t\n\r ]+/g, ' ')
+    let text = (node.textContent ?? '').replace(/[\t\n\r ]+/g, ' ')
     if (!text) continue
+    // The page's own casing rules carry over, so a label the stylesheet sets
+    // in capitals is in capitals on the flaps too.
+    const transform = getComputedStyle(parent).textTransform
+    if (transform === 'uppercase') text = text.toUpperCase()
+    else if (transform === 'lowercase') text = text.toLowerCase()
     const anchor = parent.closest('a[href]') as HTMLAnchorElement | null
     let link: number | undefined
     if (anchor && root.contains(anchor)) {
