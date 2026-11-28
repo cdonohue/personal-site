@@ -376,6 +376,14 @@
   }
 }
 
+@font-face {
+  font-family: "Ioskeley Mono";
+  src: url("/fonts/ioskeley-mono/IoskeleyMono-Medium.woff2") format("woff2");
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
 /*
  * Flap boards: all the page text outside the scene, drawn as split flaps.
  *
@@ -385,9 +393,15 @@
  * accent. They are read from these properties when the boards draw, so the
  * light switch and the system appearance recolour them like everything else.
  *
- * Square corners and the pixel face, because the boards sit under a pixel-art
- * room: the one place a split-flap board would normally round its flaps is the
- * one place this page never rounds anything.
+ * Square corners, because the boards sit under a pixel-art room: the one
+ * place a split-flap board would normally round its flaps is the one place
+ * this page never rounds anything. The letters are Ioskeley Mono rather than
+ * the pixel display face: a monospace is what flap sets were cut in, and at
+ * this size, in paragraphs, Tiny5 is hard going.
+ *
+ * Self-hosted from /fonts (OFL 1.1, license alongside), weight 500 only; the
+ * boards are its one user. A pixel face would set --flap-pixel-rows to its
+ * capital height in pixels, so its letters snap to whole device pixels.
  *
  * Contrast, measured against the darker end of each flap (light, dark): ink
  * 13.1:1 and 13.6:1, muted 4.8:1 and 6.7:1, accent 4.8:1 and 10.5:1, the lit
@@ -405,11 +419,11 @@
   --flap-lit: var(--color-accent);
   --flap-lit-ink: var(--color-surface);
   --flap-hot: #e2e2e2;
-  --flap-font: "Tiny5", ui-monospace, monospace;
+  --flap-font: "Ioskeley Mono", ui-monospace, monospace;
+  --flap-weight: 500;
   --flap-radius: 0;
-  /* Capitals fill just over half the flap; Tiny5's are five pixels tall. */
-  --flap-cap: 0.56;
-  --flap-pixel-rows: 5;
+  /* Capitals fill just over half the flap, as on a real board. */
+  --flap-cap: 0.52;
 }
 
 @media (prefers-color-scheme: dark) {

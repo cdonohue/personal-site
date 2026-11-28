@@ -47,6 +47,7 @@ type Palette = Record<
   | 'litInk'
   | 'hot'
   | 'font'
+  | 'weight'
   | 'radius'
   | 'cap'
   | 'rows',
@@ -311,6 +312,7 @@ export class FlipBoard {
       litInk: v('--flap-lit-ink'),
       hot: v('--flap-hot'),
       font: v('--flap-font'),
+      weight: v('--flap-weight'),
       radius: v('--flap-radius') || '0',
       cap: v('--flap-cap'),
       rows: v('--flap-pixel-rows'),
@@ -364,7 +366,7 @@ export class FlipBoard {
       const { size, cap } = this.type(g, h, p)
       // Drawn in device pixels from here, so a pixel face lands on whole ones.
       g.setTransform(1, 0, 0, 1, 0, 0)
-      g.font = `${size}px ${p.font}`
+      g.font = `${p.weight || 400} ${size}px ${p.font}`
       g.textBaseline = 'alphabetic'
       const width = g.measureText(ch).width
       const x = Math.round((cw * d - width) / 2)
@@ -398,11 +400,11 @@ export class FlipBoard {
    */
   private typeCache: { key: string; size: number; cap: number } | null = null
   private type(g: CanvasRenderingContext2D, h: number, p: Palette) {
-    const key = `${h}|${this.dpr}|${p.font}|${p.cap}|${p.rows}`
+    const key = `${h}|${this.dpr}|${p.font}|${p.weight}|${p.cap}|${p.rows}`
     if (this.typeCache?.key === key) return this.typeCache
     g.save()
     g.setTransform(1, 0, 0, 1, 0, 0)
-    g.font = `100px ${p.font}`
+    g.font = `${p.weight || 400} 100px ${p.font}`
     const ratio = g.measureText('H').actualBoundingBoxAscent / 100 || 0.7
     g.restore()
     let cap = h * this.dpr * (parseFloat(p.cap) || 0.5)

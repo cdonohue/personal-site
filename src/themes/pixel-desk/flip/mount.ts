@@ -124,3 +124,12 @@ new MutationObserver(restyle).observe(document.documentElement, {
   attributeFilter: ['data-theme'],
 })
 document.fonts.addEventListener('loadingdone', restyle)
+
+/**
+ * The flap face is only ever drawn on a canvas, and a canvas does not make the
+ * browser fetch a web font the way text in the page does. Ask for it outright,
+ * and redraw in it when it lands.
+ */
+const root = getComputedStyle(document.documentElement)
+const face = `${root.getPropertyValue('--flap-weight').trim() || 400} 16px ${root.getPropertyValue('--flap-font').trim()}`
+void document.fonts.load(face).then(restyle, () => {})

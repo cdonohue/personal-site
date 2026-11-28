@@ -109,8 +109,9 @@ where the words changed. The code is in `src/themes/pixel-desk/flip/`.
   second on a big page change. The canvas redraws only mid-turn cells from
   pre-rendered sprites.
 - The flaps take their colours from the palette, so the light switch recolours
-  them, and they use Tiny5 snapped to whole device pixels. Reduced motion sets
-  letters without turning them.
+  them. The letters are Ioskeley Mono (Medium, self-hosted under
+  `public/fonts/` with its OFL license), because Tiny5 was hard going in
+  paragraphs. Reduced motion sets letters without turning them.
 
 ## The workbench
 
