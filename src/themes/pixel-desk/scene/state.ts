@@ -4,6 +4,9 @@ export const CHAIR_EXIT = 114
 
 export type Posture = 'seated' | 'standing'
 
+/** The desk's two lift columns, as the viewer sees them. */
+export type DeskLeg = 'left' | 'right'
+
 export const STANDING_TAG = 'standing'
 
 export const POSTURE_TAG: Record<Posture, string> = {
