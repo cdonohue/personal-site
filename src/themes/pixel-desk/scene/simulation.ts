@@ -6,6 +6,7 @@ import {
   DESK_RAISED,
   POSTURE_TAG,
   STARTLE_TAG,
+  type DeskLeg,
   type Posture,
 } from './state.ts'
 import type { ToggleValues } from './toggles.ts'
@@ -20,6 +21,17 @@ const DESK_STIFFNESS = 0.02
 const DESK_DAMPING_UP = 0.15
 const DESK_DAMPING_DOWN = 0.31
 const POSTURE_FALLBACK_MS = 290
+
+/** How often a press of the desk control ends in a jammed leg. */
+const JAM_CHANCE = 0.25
+/** Pixels the desk travels after the press before the leg binds. */
+const JAM_AFTER_MIN = 3
+const JAM_AFTER_SPAN = 4
+/** How far the free leg runs on before the controller notices and cuts out. */
+const JAM_SKEW = 5
+/** How long the desk sits crooked before the stuck leg lets go. */
+const JAM_HOLD_MS = 900
+const JAM_FREE_EASING = 0.12
 
 const STAND_PLAN = {
   person: { at: 0 },
@@ -39,6 +51,19 @@ const clamp01 = (value: number) => (value < 0 ? 0 : value > 1 ? 1 : value)
 type Move = { to: Posture; since: number }
 type Reaction = { phase: 'noticing' | 'surprised'; since: number; tag: string }
 
+/**
+ * One lift column binding while the other keeps going.
+ *
+ * `armed` is a jam that has been rolled but not yet bitten: it waits for the
+ * desk to travel `after` more pixels. From `stuck` on, `at` is the height the
+ * jammed leg is actually at, while `desk` goes on describing the free one.
+ */
+type Jam =
+  | { phase: 'armed'; leg: DeskLeg; after: number }
+  | { phase: 'stuck'; leg: DeskLeg; at: number }
+  | { phase: 'held'; leg: DeskLeg; at: number; since: number }
+  | { phase: 'freeing'; leg: DeskLeg; at: number }
+
 export type SimulationDurations = {
   characterHasTag(tag: string): boolean
   characterTagDuration(tag: string): number
@@ -50,6 +75,11 @@ export type SimulationFrame = {
   wash: number
   monitor: { phase: MonitorPhase; elapsed: number }
   deskOffset: number
+  /**
+   * Height of each lift column. Both equal `deskOffset` except during a jam,
+   * when one of them has stalled and the desktop sits crooked between the two.
+   */
+  deskLegs: Record<DeskLeg, number>
   cableFall: number
   chairShift: number
   posture: Posture
@@ -65,6 +95,13 @@ export type SceneSimulationOptions = {
   timeZone?: string
   now: Date
   durations: SimulationDurations
+  /**
+   * Source of the desk's occasional jam, returning [0, 1) like Math.random.
+   *
+   * Handed in rather than called here so the simulation stays deterministic.
+   * Omitted, the desk never jams.
+   */
+  random?: () => number
 }
 
 /**
@@ -78,6 +115,7 @@ export class SceneSimulation {
   private readonly reducedMotion: boolean
   private readonly timeZone?: string
   private readonly durations: SimulationDurations
+  private readonly random: () => number
 
   private night: number
   private wash: number
@@ -85,6 +123,7 @@ export class SceneSimulation {
   private deskRaised = false
   private desk = 0
   private deskVelocity = 0
+  private jam: Jam | null = null
   private posture: Posture = 'seated'
   private move: Move | null = null
   private pending: Posture | null = null
@@ -98,6 +137,7 @@ export class SceneSimulation {
     this.reducedMotion = options.reducedMotion
     this.timeZone = options.timeZone
     this.durations = options.durations
+    this.random = options.random ?? (() => 1)
     this.night = nightAmountFor(
       options.values.lighting,
       options.now,
@@ -140,6 +180,29 @@ export class SceneSimulation {
     this.settleInto(to, presence)
     this.desk = to === 'standing' ? DESK_RAISED : 0
     this.deskVelocity = 0
+    this.jam = null
+  }
+
+  /**
+   * Decide whether this press of the control is one that jams.
+   *
+   * A jam already in progress runs its course; one that was rolled but never
+   * bit is replaced, so a stale roll cannot outlive the press that made it.
+   */
+  private rollJam() {
+    if (this.jam && this.jam.phase !== 'armed') return
+    this.jam =
+      this.random() < JAM_CHANCE
+        ? {
+            phase: 'armed',
+            leg: this.random() < 0.5 ? 'left' : 'right',
+            after: JAM_AFTER_MIN + this.random() * JAM_AFTER_SPAN,
+          }
+        : null
+  }
+
+  private legOffset(leg: DeskLeg) {
+    return this.jam && this.jam.phase !== 'armed' && this.jam.leg === leg ? this.jam.at : this.desk
   }
 
   step(time: number, now: Date, values: ToggleValues): SimulationFrame {
@@ -212,13 +275,37 @@ export class SceneSimulation {
     } else if (this.reducedMotion) {
       this.desk = deskTarget
       this.deskVelocity = 0
+    } else if (this.jam?.phase === 'held') {
+      // Cut out: nothing moves until the stuck leg lets go.
+      if (time - this.jam.since >= JAM_HOLD_MS) {
+        this.jam = { phase: 'freeing', leg: this.jam.leg, at: this.jam.at }
+      }
+    } else if (this.jam?.phase === 'freeing') {
+      // The free leg waits while the other catches up, so the desktop levels
+      // before the journey resumes rather than chasing a moving target.
+      this.jam.at += (this.desk - this.jam.at) * JAM_FREE_EASING
+      if (Math.abs(this.desk - this.jam.at) < 0.05) this.jam = null
     } else {
+      const before = this.desk
       const damping = this.deskRaised ? DESK_DAMPING_UP : DESK_DAMPING_DOWN
       this.deskVelocity += (deskTarget - this.desk) * DESK_STIFFNESS - this.deskVelocity * damping
       this.desk = Math.max(0, Math.min(DESK_MAX, this.desk + this.deskVelocity))
       if (Math.abs(deskTarget - this.desk) < 0.05 && Math.abs(this.deskVelocity) < 0.05) {
         this.desk = deskTarget
         this.deskVelocity = 0
+      }
+
+      if (this.jam?.phase === 'armed') {
+        this.jam.after -= Math.abs(this.desk - before)
+        if (this.jam.after <= 0) this.jam = { phase: 'stuck', leg: this.jam.leg, at: this.desk }
+      } else if (this.jam?.phase === 'stuck') {
+        const skew = this.desk - this.jam.at
+        const arrived = this.desk === deskTarget && this.deskVelocity === 0
+        if (Math.abs(skew) >= JAM_SKEW || arrived) {
+          this.desk = this.jam.at + Math.sign(skew) * Math.min(Math.abs(skew), JAM_SKEW)
+          this.deskVelocity = 0
+          this.jam = { phase: 'held', leg: this.jam.leg, at: this.jam.at, since: time }
+        }
       }
     }
 
@@ -253,6 +340,7 @@ export class SceneSimulation {
       wash: this.wash,
       monitor: { phase: this.monitor.phase, elapsed: monitorElapsed },
       deskOffset: this.desk,
+      deskLegs: { left: this.legOffset('left'), right: this.legOffset('right') },
       cableFall: this.cableFall,
       chairShift: this.chairShift,
       posture: this.posture,
@@ -269,6 +357,8 @@ export class SceneSimulation {
     if (!this.cablePlugged) return false
 
     const target: Posture = (this.move?.to ?? this.posture) === 'standing' ? 'seated' : 'standing'
+    // Reduced motion has no travel for a leg to bind during.
+    if (!this.reducedMotion) this.rollJam()
     if (presence !== 'present' || this.reducedMotion) {
       this.settleInto(target, presence)
       return true
@@ -293,6 +383,7 @@ export class SceneSimulation {
       // Preserve the remaining choreography instead of letting wall-clock time
       // elapse behind the frozen desk and completing it on the first powered frame.
       if (this.move) this.move.since += time - this.powerLostAt
+      if (this.jam?.phase === 'held') this.jam.since += time - this.powerLostAt
       this.powerLostAt = null
     }
   }

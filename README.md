@@ -79,8 +79,11 @@ nobody to perform it anyway.
 Three things can be worked: the light switch, the desk control on the right edge
 of the desktop, and the plug under the left window. The desk is the involved one
 — the occupant stands, shoves the chair out of shot and the desktop rises, three
-overlapping beats that come to about 800ms. Pulling the plug cuts the monitor,
-the clock and the indicator on the power box, and startles whoever is there.
+overlapping beats that come to about 800ms. About one press in four, a leg
+jams partway: the other runs on until the controller cuts out, the desktop sits
+crooked for a second, then the stuck leg catches up and the journey finishes.
+Pulling the plug cuts the monitor, the clock and the indicator on the power box,
+and startles whoever is there.
 
 ## The workbench
 

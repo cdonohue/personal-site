@@ -310,6 +310,7 @@ export const createDeskRoom = async (
       characterTagDuration: (tag) => assets.character.tagDuration(tag),
       powerTagDuration: (tag) => assets.power.tagDuration(tag),
     },
+    random: () => Math.random(),
   });
 
   let handle = 0;
@@ -357,6 +358,7 @@ export const createDeskRoom = async (
       presence: values.presence,
       posture: frame.posture,
       deskOffset: frame.deskOffset,
+      deskLegs: frame.deskLegs,
       cableFall: frame.cableFall,
       chairShift: frame.chairShift,
       powered: frame.powered,

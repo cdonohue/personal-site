@@ -14,6 +14,7 @@ import type { JigsawFrame, SceneEventFrame, ShootingStarFrame, UfoFrame } from '
 import { zonedParts } from './lighting';
 import {
   STANDING_TAG,
+  type DeskLeg,
   type Posture,
 } from './state';
 import { FALLBACK_SCREEN_TAG, effectsForScreen, sourceForScreen } from './screens';
@@ -154,6 +155,63 @@ const DIGIT_BLANK_FRAME = 12;
  * the whole journey and both arrive at their limit together.
  */
 const LEGS_MID_SHARE = 4 / 18;
+
+/**
+ * The columns each lift column occupies in the leg exports, widest piece
+ * included. Everything inside one moves as a unit with that leg.
+ */
+const LEG_COLUMNS = {
+  left: { from: 46, to: 53 },
+  right: { from: 138, to: 145 },
+};
+
+const LEG_CENTRE = {
+  left: (LEG_COLUMNS.left.from + LEG_COLUMNS.left.to + 1) / 2,
+  right: (LEG_COLUMNS.right.from + LEG_COLUMNS.right.to + 1) / 2,
+};
+
+/**
+ * Draw something that rides the desk, crooked if the legs disagree.
+ *
+ * Level, which is nearly always, `draw` runs once with the one rise. With a leg
+ * jammed the desktop spans two heights, and it is drawn as a stepped shear:
+ * the scene is cut into vertical bands, each a whole pixel higher or lower than
+ * its neighbour, and `draw` runs once per band clipped to it. Stepping keeps
+ * every sprite pixel on the grid, which rotating the authored art would not.
+ *
+ * The slope runs through both leg centres and on past them, so the overhangs
+ * tilt with the rest, but each leg's own columns are pinned to that leg's
+ * height — a step landing inside a post would split it lengthways.
+ */
+const acrossDesk = (
+  context: CanvasRenderingContext2D,
+  rise: Record<DeskLeg, number>,
+  draw: (rise: number) => void,
+) => {
+  if (rise.left === rise.right) {
+    draw(rise.left);
+    return;
+  }
+
+  const slope = (rise.right - rise.left) / (LEG_CENTRE.right - LEG_CENTRE.left);
+  const riseAt = (x: number) => {
+    if (x >= LEG_COLUMNS.left.from && x <= LEG_COLUMNS.left.to) return rise.left;
+    if (x >= LEG_COLUMNS.right.from && x <= LEG_COLUMNS.right.to) return rise.right;
+    return Math.round(rise.left + (x + 0.5 - LEG_CENTRE.left) * slope);
+  };
+
+  let from = 0;
+  for (let x = 1; x <= SCENE_WIDTH; x += 1) {
+    if (x < SCENE_WIDTH && riseAt(x) === riseAt(from)) continue;
+    context.save();
+    context.beginPath();
+    context.rect(from, 0, x - from, SCENE_HEIGHT);
+    context.clip();
+    draw(riseAt(from));
+    context.restore();
+    from = x;
+  }
+};
 
 /**
  * The desk's power cable, drawn rather than exported.
@@ -964,6 +1022,11 @@ export type SceneState = {
    * is a real number mid-journey rather than one of two settled heights.
    */
   deskOffset?: number;
+  /**
+   * Height of each lift column, when they differ from `deskOffset` — a leg has
+   * jammed and the desktop sits crooked between the two. Omitted, it is level.
+   */
+  deskLegs?: Record<DeskLeg, number>;
   /** 0 plugged in, 1 lying on the floor. Eased by the caller, so the plug falls. */
   cableFall?: number;
   /**
@@ -1236,6 +1299,7 @@ export const drawScene = (context: CanvasRenderingContext2D, assets: Assets, sta
     timeZone,
     screenTag = FALLBACK_SCREEN_TAG,
     deskOffset = 0,
+    deskLegs = { left: deskOffset, right: deskOffset },
     cableFall = 0,
     chairShift = 0,
     posture = 'seated',
@@ -1285,17 +1349,23 @@ export const drawScene = (context: CanvasRenderingContext2D, assets: Assets, sta
   //
   // Rounded per piece rather than once: at a fractional offset the post and the
   // desktop must land on the same row or a seam opens between them.
-  const deskRise = Math.round(deskOffset);
-  const midRise = Math.round(deskOffset * LEGS_MID_SHARE);
+  const legRise = { left: Math.round(deskLegs.left), right: Math.round(deskLegs.right) };
+  const midRise = {
+    left: Math.round(deskLegs.left * LEGS_MID_SHARE),
+    right: Math.round(deskLegs.right * LEGS_MID_SHARE),
+  };
 
   // The cable runs against the wall, so it goes behind the legs. Drawn after
   // them it visibly cut across the near leg on its way to the desk.
   drawCable(context, cableFall);
 
-  context.drawImage(deskLegsInner, 0, -deskRise);
-  context.drawImage(deskLegsMid, 0, -midRise);
+  // The inner section carries the crossbar as well as the posts, so it shears
+  // with the desktop. The sleeves only have pixels inside the leg columns.
+  acrossDesk(context, legRise, (rise) => context.drawImage(deskLegsInner, 0, -rise));
+  acrossDesk(context, midRise, (rise) => context.drawImage(deskLegsMid, 0, -rise));
   context.drawImage(deskLegsFixed, 0, 0);
-  context.drawImage(effects.desk === 'call' ? callDeskTop : deskTop, 0, -deskRise);
+  const desktop = effects.desk === 'call' ? callDeskTop : deskTop;
+  acrossDesk(context, legRise, (rise) => context.drawImage(desktop, 0, -rise));
 
   // The switch is a wall object, so it belongs under the wash and dims with
   // everything else. Only the screens are emissive.
@@ -1323,88 +1393,91 @@ export const drawScene = (context: CanvasRenderingContext2D, assets: Assets, sta
   //
   // Rides the desk, so the content has to move with the bezel around it.
   const screenAt = room.slice('monitor-screen');
-  if (monitor.phase === 'lit') {
-    const source = sourceForScreen(screenTag);
-    if (source === 'scene' && feedbackFrame) {
-      // The previous completed frame includes the character, clock and the last
-      // recursive image. Scale the complete high-density canvas into the
-      // monitor rather than cropping or rebuilding a low-resolution miniature.
-      context.drawImage(
-        feedbackFrame,
-        0,
-        0,
-        feedbackFrame.width,
-        feedbackFrame.height,
-        screenAt.x,
-        screenAt.y - deskRise,
-        screenAt.w,
-        screenAt.h,
-      );
-    } else if (source === 'camera' && cameraFrame) {
-      // The mount samples the video into a 46x26 canvas first. Drawing that
-      // canvas at one scene pixel per source pixel preserves the deliberately
-      // blocky camera image even though the room has a denser backing store.
-      context.drawImage(
-        cameraFrame,
-        screenAt.x,
-        screenAt.y - deskRise,
-        screenAt.w,
-        screenAt.h,
-      );
+  // Per band of a crooked desk, like the desktop these sit on.
+  acrossDesk(context, legRise, (deskRise) => {
+    if (monitor.phase === 'lit') {
+      const source = sourceForScreen(screenTag);
+      if (source === 'scene' && feedbackFrame) {
+        // The previous completed frame includes the character, clock and the last
+        // recursive image. Scale the complete high-density canvas into the
+        // monitor rather than cropping or rebuilding a low-resolution miniature.
+        context.drawImage(
+          feedbackFrame,
+          0,
+          0,
+          feedbackFrame.width,
+          feedbackFrame.height,
+          screenAt.x,
+          screenAt.y - deskRise,
+          screenAt.w,
+          screenAt.h,
+        );
+      } else if (source === 'camera' && cameraFrame) {
+        // The mount samples the video into a 46x26 canvas first. Drawing that
+        // canvas at one scene pixel per source pixel preserves the deliberately
+        // blocky camera image even though the room has a denser backing store.
+        context.drawImage(
+          cameraFrame,
+          screenAt.x,
+          screenAt.y - deskRise,
+          screenAt.w,
+          screenAt.h,
+        );
+      } else {
+        // A sheet-backed screen is a whole file, so there is no tag to ask for.
+        // Falling back rather than throwing also covers the first feedback frame.
+        const sheet = screens.get(screenTag) ?? screens.get(FALLBACK_SCREEN_TAG);
+        if (sheet) sheet.draw(context, sheet.frameAt(elapsed), screenAt.x, screenAt.y - deskRise);
+      }
     } else {
-      // A sheet-backed screen is a whole file, so there is no tag to ask for.
-      // Falling back rather than throwing also covers the first feedback frame.
-      const sheet = screens.get(screenTag) ?? screens.get(FALLBACK_SCREEN_TAG);
-      if (sheet) sheet.draw(context, sheet.frameAt(elapsed), screenAt.x, screenAt.y - deskRise);
+      // The transitions are one-shots timed from the toggle and held on their
+      // last frame, and they share one sheet, so these are still tags.
+      const tag = MONITOR_TAG[monitor.phase];
+      if (tag) {
+        power.draw(context, power.frameOnce(monitor.elapsed, tag), screenAt.x, screenAt.y - deskRise);
+      }
     }
-  } else {
-    // The transitions are one-shots timed from the toggle and held on their
-    // last frame, and they share one sheet, so these are still tags.
-    const tag = MONITOR_TAG[monitor.phase];
-    if (tag) {
-      power.draw(context, power.frameOnce(monitor.elapsed, tag), screenAt.x, screenAt.y - deskRise);
+
+    if (effects.screenOverlay === 'call-mic') {
+      drawCallMicOverScreen(context, callMic, screenAt, deskRise, wash);
     }
-  }
 
-  if (effects.screenOverlay === 'call-mic') {
-    drawCallMicOverScreen(context, callMic, screenAt, deskRise, wash);
-  }
+    // Rides the desk too.
+    const clock = room.slice('clock-screen');
+    /**
+     * With no power the clock shows its ghost: every segment unlit, which is what
+     * an LCD looks like dead rather than a blank hole. The sprite already carries
+     * those frames — 12 for a digit with nothing lit, 11 for the dim colon — for
+     * the blanked leading digit, so nothing new was needed.
+     */
+    const glyphs = powered
+      ? clockGlyphs(now, reducedMotion, hour24, timeZone)
+      : [DIGIT_BLANK_FRAME, DIGIT_BLANK_FRAME, COLON_DIM_FRAME, DIGIT_BLANK_FRAME, DIGIT_BLANK_FRAME];
 
-  // Rides the desk too.
-  const clock = room.slice('clock-screen');
-  /**
-   * With no power the clock shows its ghost: every segment unlit, which is what
-   * an LCD looks like dead rather than a blank hole. The sprite already carries
-   * those frames — 12 for a digit with nothing lit, 11 for the dim colon — for
-   * the blanked leading digit, so nothing new was needed.
-   */
-  const glyphs = powered
-    ? clockGlyphs(now, reducedMotion, hour24, timeZone)
-    : [DIGIT_BLANK_FRAME, DIGIT_BLANK_FRAME, COLON_DIM_FRAME, DIGIT_BLANK_FRAME, DIGIT_BLANK_FRAME];
+    const placed = glyphs.map((glyph, index) => ({
+      glyph,
+      x: clock.x + CLOCK_PADDING_X + index * GLYPH_ADVANCE,
+      y: clock.y + CLOCK_PADDING_Y - deskRise,
+    }));
 
-  const placed = glyphs.map((glyph, index) => ({
-    glyph,
-    x: clock.x + CLOCK_PADDING_X + index * GLYPH_ADVANCE,
-    y: clock.y + CLOCK_PADDING_Y - deskRise,
-  }));
+    if (digitGlow) placed.forEach(({ glyph, x, y }) => digitGlow.draw(context, glyph, x, y));
+    placed.forEach(({ glyph, x, y }) => digits.draw(context, glyph, x, y));
 
-  if (digitGlow) placed.forEach(({ glyph, x, y }) => digitGlow.draw(context, glyph, x, y));
-  placed.forEach(({ glyph, x, y }) => digits.draw(context, glyph, x, y));
+    // After the wash, with the monitor and the clock: a lit lamp keeps its
+    // brightness in a dark room. It rides the desk, so it takes the same offset.
+    if (powered) {
+      context.fillStyle = POWER_LED_COLOUR;
+      context.fillRect(POWER_LED.x, POWER_LED.y - deskRise, 1, 1);
+    }
 
-  // After the wash, with the monitor and the clock: a lit lamp keeps its
-  // brightness in a dark room. It rides the desk, so it takes the same offset.
-  if (powered) {
-    context.fillStyle = POWER_LED_COLOUR;
-    context.fillRect(POWER_LED.x, POWER_LED.y - deskRise, 1, 1);
-  }
-
-  // The camera light is part of the call state, not merely mains power. It is
-  // emissive like the power-box LED and only lit while the monitor is actually
-  // showing the call.
-  if (powered && monitor.phase === 'lit' && effects.cameraIndicator) {
-    context.fillStyle = POWER_LED_COLOUR;
-    context.fillRect(CAMERA_LED.x, CAMERA_LED.y - deskRise, 1, 1);
-  }
+    // The camera light is part of the call state, not merely mains power. It is
+    // emissive like the power-box LED and only lit while the monitor is actually
+    // showing the call.
+    if (powered && monitor.phase === 'lit' && effects.cameraIndicator) {
+      context.fillStyle = POWER_LED_COLOUR;
+      context.fillRect(CAMERA_LED.x, CAMERA_LED.y - deskRise, 1, 1);
+    }
+  });
 
   drawCharacter(context, assets, {
     presence,
@@ -1430,53 +1503,55 @@ export const drawScene = (context: CanvasRenderingContext2D, assets: Assets, sta
     context.fillStyle = '#000';
     context.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
 
-    if (monitor.phase === 'lit') {
-      const jigsaw = screens.get(EVENT_ASSETS.jigsawScreen);
-      if (jigsaw) {
-        context.globalAlpha = sceneEvent.screenOpacity;
-        context.fillStyle = '#18202b';
-        context.fillRect(screenAt.x, screenAt.y - deskRise, screenAt.w, screenAt.h);
-        const { rect } = jigsaw.frames[0];
-        const faceWidth = screenAt.w - 4;
-        const faceHeight = screenAt.h - 2;
-        const faceX = screenAt.x + (screenAt.w - faceWidth) / 2;
-        const faceY = screenAt.y - deskRise + (screenAt.h - faceHeight) / 2;
-        // This event deliberately uses the canvas's four backing pixels per
-        // scene pixel. The ordinary monitor animations remain chunky sprites;
-        // the generated face retains enough detail to read as a face rather
-        // than being pre-flattened into a 46x26 image first. A small inset
-        // leaves an even backlight frame around the image.
-        context.globalAlpha = sceneEvent.faceOpacity;
-        context.drawImage(
-          jigsaw.image,
-          rect.x,
-          rect.y,
-          rect.w,
-          rect.h,
-          faceX,
-          faceY,
-          faceWidth,
-          faceHeight,
-        );
+    acrossDesk(context, legRise, (deskRise) => {
+      if (monitor.phase === 'lit') {
+        const jigsaw = screens.get(EVENT_ASSETS.jigsawScreen);
+        if (jigsaw) {
+          context.globalAlpha = sceneEvent.screenOpacity;
+          context.fillStyle = '#18202b';
+          context.fillRect(screenAt.x, screenAt.y - deskRise, screenAt.w, screenAt.h);
+          const { rect } = jigsaw.frames[0];
+          const faceWidth = screenAt.w - 4;
+          const faceHeight = screenAt.h - 2;
+          const faceX = screenAt.x + (screenAt.w - faceWidth) / 2;
+          const faceY = screenAt.y - deskRise + (screenAt.h - faceHeight) / 2;
+          // This event deliberately uses the canvas's four backing pixels per
+          // scene pixel. The ordinary monitor animations remain chunky sprites;
+          // the generated face retains enough detail to read as a face rather
+          // than being pre-flattened into a 46x26 image first. A small inset
+          // leaves an even backlight frame around the image.
+          context.globalAlpha = sceneEvent.faceOpacity;
+          context.drawImage(
+            jigsaw.image,
+            rect.x,
+            rect.y,
+            rect.w,
+            rect.h,
+            faceX,
+            faceY,
+            faceWidth,
+            faceHeight,
+          );
 
-        if (sceneEvent.phase === 'speak') {
-          // Eight short mouth poses keep the line lively without making the
-          // entire jaw bob. Fractional scene coordinates become real pixels on
-          // the 4x backing canvas, so this can move more finely than the room.
-          const mouthPoses = [0, 0.55, 0.9, 0.45, 0, 0.75, 0.35, 0] as const;
-          const mouthOpen = mouthPoses[Math.floor(elapsed / 95) % mouthPoses.length];
-          if (mouthOpen > 0) {
-            const mouthX = faceX + faceWidth / 2 - 2.2;
-            const mouthY = faceY + faceHeight * 0.69;
-            context.fillStyle = '#220609';
-            context.fillRect(mouthX, mouthY, 4.4, mouthOpen);
-            context.fillStyle = '#b92f36';
-            context.fillRect(mouthX + 0.2, mouthY - 0.2, 4, 0.25);
-            context.fillRect(mouthX + 0.45, mouthY + mouthOpen - 0.05, 3.5, 0.22);
+          if (sceneEvent.phase === 'speak') {
+            // Eight short mouth poses keep the line lively without making the
+            // entire jaw bob. Fractional scene coordinates become real pixels on
+            // the 4x backing canvas, so this can move more finely than the room.
+            const mouthPoses = [0, 0.55, 0.9, 0.45, 0, 0.75, 0.35, 0] as const;
+            const mouthOpen = mouthPoses[Math.floor(elapsed / 95) % mouthPoses.length];
+            if (mouthOpen > 0) {
+              const mouthX = faceX + faceWidth / 2 - 2.2;
+              const mouthY = faceY + faceHeight * 0.69;
+              context.fillStyle = '#220609';
+              context.fillRect(mouthX, mouthY, 4.4, mouthOpen);
+              context.fillStyle = '#b92f36';
+              context.fillRect(mouthX + 0.2, mouthY - 0.2, 4, 0.25);
+              context.fillRect(mouthX + 0.45, mouthY + mouthOpen - 0.05, 3.5, 0.22);
+            }
           }
         }
       }
-    }
+    });
     context.globalAlpha = previous;
   }
 };
